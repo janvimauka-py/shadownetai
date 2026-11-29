@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useModal } from '../../context/ModalContext';
 import { storageService } from '../../services/storageService';
+import { GeoapifyService } from '../../services/geoapifyService';
 
 export const SettingsView: React.FC = () => {
   const { profile, updateProfile, logout } = useAuth();
@@ -27,6 +28,7 @@ export const SettingsView: React.FC = () => {
   const [contactPhone, setContactPhone] = useState(profile.emergencyContact?.phone || '');
   const [geminiKey, setGeminiKey] = useState(storageService.getGeminiApiKey());
   const [mapsKey, setMapsKey] = useState(storageService.getGoogleMapsKey());
+  const [geoapifyKey, setGeoapifyKey] = useState(GeoapifyService.getApiKey());
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
@@ -45,6 +47,7 @@ export const SettingsView: React.FC = () => {
 
     storageService.saveGeminiApiKey(geminiKey);
     storageService.saveGoogleMapsKey(mapsKey);
+    GeoapifyService.saveApiKey(geoapifyKey);
 
     showToast({
       title: 'Settings Saved',
@@ -181,6 +184,20 @@ export const SettingsView: React.FC = () => {
               />
               <p className="text-[10px] text-[#6686A8] mt-1">
                 Supports live xAI Grok (grok-2 / grok-beta) and Google Gemini 1.5 Flash. If offline or omitted, Shadow Network engages the built-in emergency triage engine.
+              </p>
+            </div>
+
+            <div>
+              <label className="block font-bold mb-1">Geoapify Map Tiles & Places API Key</label>
+              <input
+                type="password"
+                value={geoapifyKey}
+                onChange={(e) => setGeoapifyKey(e.target.value)}
+                placeholder="5322aa... (Configured & Active)"
+                className="w-full p-2.5 rounded-xl border border-[#E5E9ED] font-mono text-xs"
+              />
+              <p className="text-[10px] text-[#239B62] font-semibold mt-1">
+                ✓ Geoapify API Active: High-resolution emergency map tiles, address geocoding, and live Indian hospital discovery.
               </p>
             </div>
 

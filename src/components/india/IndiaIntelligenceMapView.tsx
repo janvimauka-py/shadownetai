@@ -28,6 +28,7 @@ import {
   INDIAN_STATES_REGISTRY 
 } from '../../types/indiaIntelligence';
 import { indiaDataBackend } from '../../services/indiaDataBackend';
+import { GeoapifyService, GeoapifyPlace } from '../../services/geoapifyService';
 import { useModal } from '../../context/ModalContext';
 
 export const IndiaIntelligenceMapView: React.FC = () => {
@@ -36,6 +37,11 @@ export const IndiaIntelligenceMapView: React.FC = () => {
   const leafletMapRef = useRef<L.Map | null>(null);
   const alertsLayerRef = useRef<L.LayerGroup | null>(null);
   const statesLayerRef = useRef<L.LayerGroup | null>(null);
+  const placesLayerRef = useRef<L.LayerGroup | null>(null);
+
+  // Geoapify Live Emergency Facilities
+  const [nearbyFacilities, setNearbyFacilities] = useState<GeoapifyPlace[]>([]);
+  const [isScanningFacilities, setIsScanningFacilities] = useState(false);
 
   // Mode state: REAL DATA vs DEMO
   const [dataMode, setDataMode] = useState<'REAL' | 'DEMO'>(() => indiaDataBackend.getDataMode());
@@ -120,14 +126,16 @@ export const IndiaIntelligenceMapView: React.FC = () => {
     });
     leafletMapRef.current = map;
 
-    // OpenStreetMap CartoDB Positron / OSM Tiles
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    // Geoapify High-Resolution Emergency Vector / Tile Layer
+    const tileUrl = GeoapifyService.getTileLayerUrl('osm-bright');
+    L.tileLayer(tileUrl, {
       maxZoom: 18,
-      attribution: '&copy; OpenStreetMap | India Intelligence Engine (NDMA, IMD, CWC, INCOIS)'
+      attribution: '&copy; OpenStreetMap | &copy; Geoapify | India Intelligence Engine (NDMA, IMD, CWC, INCOIS)'
     }).addTo(map);
 
     statesLayerRef.current = L.layerGroup().addTo(map);
     alertsLayerRef.current = L.layerGroup().addTo(map);
+    placesLayerRef.current = L.layerGroup().addTo(map);
 
     return () => {
       map.remove();
@@ -259,6 +267,67 @@ export const IndiaIntelligenceMapView: React.FC = () => {
       });
     });
   }, [alerts, selectedCategory, selectedSeverity, searchQuery]);
+
+  // Render Geoapify Real Nearby Hospitals / Emergency Facilities
+  useEffect(() => {
+    const map = leafletMapRef.current;
+    const placesLayer = placesLayerRef.current;
+    if (!map || !placesLayer) return;
+
+    placesLayer.clearLayers();
+
+    nearbyFacilities.forEach((place) => {
+      const placeIcon = L.divIcon({
+        className: 'custom-geoapify-place-marker',
+        html: `
+          <div style="
+            background-color: #239B62;
+            color: white;
+            width: 26px;
+            height: 26px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 2px solid white;
+            box-shadow: 0 4px 10px rgba(35, 155, 98, 0.5);
+            font-size: 11px;
+            font-weight: 800;
+          ">
+            🏥
+          </div>
+        `,
+        iconSize: [26, 26],
+        iconAnchor: [13, 13]
+      });
+
+      const marker = L.marker([place.lat, place.lng], { icon: placeIcon }).addTo(placesLayer);
+      marker.bindPopup(`
+        <div style="font-size: 11px; font-family: sans-serif; line-height: 1.4;">
+          <b style="color: #34465D; font-size: 12px;">${place.name}</b><br/>
+          <span style="color: #239B62; font-weight: 700;">Verified Emergency Facility (Geoapify)</span><br/>
+          <span style="color: #6686A8;">${place.address}</span>
+        </div>
+      `);
+    });
+  }, [nearbyFacilities]);
+
+  const handleScanFacilities = async (st: IndianState) => {
+    setIsScanningFacilities(true);
+    try {
+      const places = await GeoapifyService.fetchNearbyEmergencyFacilities(st.lat, st.lng, 15000);
+      setNearbyFacilities(places);
+      showToast({
+        title: 'Geoapify Places Query Active',
+        description: `Discovered ${places.length} verified hospitals & clinics near ${st.capital}.`,
+        type: 'SAFE'
+      });
+    } catch {
+      showToast({ title: 'Places Query Error', description: 'Could not fetch places.', type: 'WARNING' });
+    } finally {
+      setIsScanningFacilities(false);
+    }
+  };
 
   const handleStateSelect = (st: IndianState) => {
     setSelectedState(st);
@@ -537,7 +606,38 @@ export const IndiaIntelligenceMapView: React.FC = () => {
                     <span>Visit State SDMA Portal</span>
                     <ExternalLink className="w-3 h-3" />
                   </a>
+
+                  {/* Geoapify Live Hospital & Emergency Places Action */}
+                  <div className="pt-2">
+                    <button
+                      onClick={() => handleScanFacilities(selectedState)}
+                      disabled={isScanningFacilities}
+                      className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-[#239B62] to-[#1B5E20] text-white font-bold text-[11px] hover:scale-[1.01] active:scale-95 transition-all flex items-center justify-center gap-1.5 shadow-sm"
+                    >
+                      <span>🏥 {isScanningFacilities ? 'Querying Geoapify Places...' : `Find Real Hospitals near ${selectedState.capital}`}</span>
+                    </button>
+                  </div>
                 </div>
+
+                {nearbyFacilities.length > 0 && (
+                  <div className="p-3 rounded-2xl bg-[#E8F5E9]/50 border border-[#239B62]/30 space-y-2">
+                    <div className="flex items-center justify-between text-[11px] font-bold text-[#1B5E20]">
+                      <span>Real Hospitals in {selectedState.name} ({nearbyFacilities.length})</span>
+                      <span className="text-[9px] font-mono bg-white px-1.5 py-0.5 rounded border border-[#239B62]/30">Geoapify</span>
+                    </div>
+                    <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                      {nearbyFacilities.map((f) => (
+                        <div key={f.id} className="p-2 bg-white rounded-xl border border-[#D3DAE2] text-[10px]">
+                          <p className="font-bold text-[#34465D]">{f.name}</p>
+                          <p className="text-[#6686A8] truncate">{f.address}</p>
+                          {f.distanceMeters && (
+                            <p className="text-[#239B62] font-semibold">{(f.distanceMeters / 1000).toFixed(1)} km from center</p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 <div className="space-y-2">
                   <p className="font-bold text-xs text-[#34465D]">
